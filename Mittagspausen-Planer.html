@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Team Lunch - Wohin geht's heute?</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom scrollbar for smooth aesthetics */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased selection:bg-indigo-500 selection:text-white">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Custom Modal Container -->
+    <div id="custom-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 transform transition-all">
+            <h3 id="modal-title" class="text-lg font-bold text-slate-900 mb-2">Bestätigung</h3>
+            <p id="modal-message" class="text-slate-600 text-sm mb-6">Möchtest du diese Aktion wirklich ausführen?</p>
+            <div class="flex justify-end gap-3">
+                <button id="modal-cancel" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors">Abbrechen</button>
+                <button id="modal-confirm" class="px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm">Bestätigen</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Wrapper -->
+    <div id="app" class="flex-1 flex flex-col max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        <!-- Loading State -->
+        <div id="loading-screen" class="flex-1 flex flex-col items-center justify-center py-20">
+            <div class="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+            <p class="text-slate-500 font-medium animate-pulse">Lade Mittagspausen-Planer...</p>
+        </div>
+
+        <!-- Onboarding / Login View (Shown if user has no name saved) -->
+        <div id="onboarding-view" class="hidden flex-1 flex items-center justify-center py-12">
+            <div class="bg-white rounded-3xl shadow-xl border border-slate-100 p-8 sm:p-10 max-w-md w-full text-center">
+                <div class="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-6 text-3xl shadow-inner">
+                    🍽️
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-2">Willkommen beim Team Lunch!</h1>
+                <p class="text-slate-500 text-sm mb-8">Gib einmalig deinen Namen ein, damit deine Kollegen wissen, wer du bist. Dein Name wird für die nächsten Tage gespeichert.</p>
+                
+                <form id="onboarding-form" class="space-y-4">
+                    <div class="text-left">
+                        <label for="user-name-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 ml-1">Dein Vorname (oder Spitzname)</label>
+                        <input type="text" id="user-name-input" required maxlength="25" placeholder="z.B. Max M." 
+                            class="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all text-slate-900 font-medium placeholder:text-slate-400">
+                    </div>
+                    <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold py-3.5 px-6 rounded-xl shadow-md shadow-indigo-600/20 transition-all flex items-center justify-center gap-2">
+                        <span>Speichern & Loslegen</span>
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Main Dashboard View -->
+        <div id="main-view" class="hidden flex-col gap-6">
+            
+            <!-- Top Navigation / Header -->
+            <header class="bg-white rounded-2xl shadow-sm border border-slate-200/60 p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-indigo-600 text-white rounded-xl flex items-center justify-center text-xl shadow-sm">
+                        🍔
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg text-slate-900 leading-tight">Team Lunch</h1>
+                        <p id="current-date-display" class="text-xs font-medium text-slate-500">Heute</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
+                    <!-- User Profile Badge -->
+                    <button id="edit-name-btn" title="Namen ändern" class="flex items-center gap-2 bg-slate-100 hover:bg-slate-200/70 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 transition-colors">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span id="display-user-name">Laden...</span>
+                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
+                    </button>
+
+                    <!-- Share Link Button -->
+                    <button id="share-btn" class="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
+                        <span class="hidden md:inline">Link teilen</span>
+                    </button>
+
+                    <!-- View Toggle: Dashboard vs Admin -->
+                    <button id="toggle-admin-btn" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm">
+                        <svg id="admin-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        <span id="toggle-admin-text">Admin</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- VOTING & OVERVIEW SECTION -->
+            <div id="voting-section" class="flex flex-col gap-6">
+                
+                <!-- Restaurant Selection Grid -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200/60 p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900">Wohin gehst du heute essen?</h2>
+                            <p class="text-sm text-slate-500">Klicke auf eine Option, um deine Wahl für heute einzutragen.</p>
+                        </div>
+                        <button id="clear-vote-btn" class="hidden text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-3 py-1.5 rounded-lg transition-colors">
+                            Auswahl aufheben
+                        </button>
+                    </div>
+
+                    <div id="restaurants-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                        <!-- Restaurant cards injected here via JS -->
+                    </div>
+                </section>
+
+                <!-- Live Overview Table / Grouping -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200/60 overflow-hidden">
+                    <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900">Aktuelle Übersicht (Heute)</h2>
+                            <p class="text-sm text-slate-500">Wer schließt sich welcher Gruppe an?</p>
+                        </div>
+                        <div class="inline-flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 self-start sm:self-auto">
+                            <span>Teilnehmer heute:</span>
+                            <span id="total-votes-badge" class="bg-indigo-600 text-white px-2 py-0.5 rounded-md">0</span>
+                        </div>
+                    </div>
+
+                    <!-- Responsive Table -->
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50/80 border-b border-slate-200/80 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                    <th class="py-3.5 px-5 sm:px-6 w-1/3">Restaurant / Ort</th>
+                                    <th class="py-3.5 px-4 text-center w-24">Anzahl</th>
+                                    <th class="py-3.5 px-5 sm:px-6">Kollegen</th>
+                                </tr>
+                            </thead>
+                            <tbody id="summary-table-body" class="divide-y divide-slate-100 text-sm">
+                                <!-- Table rows injected via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <!-- Empty state if nobody voted yet -->
+                    <div id="empty-votes-state" class="hidden py-12 px-4 text-center">
+                        <div class="text-4xl mb-3">🤷‍♂️</div>
+                        <p class="text-slate-600 font-medium">Heute hat noch niemand abgestimmt.</p>
+                        <p class="text-slate-400 text-sm mt-1">Mach den Anfang und wähle oben dein Lieblingslokal aus!</p>
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- ADMIN SECTION -->
+            <div id="admin-section" class="hidden flex-col gap-6">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200/60 p-5 sm:p-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+                        <div>
+                            <span class="inline-block px-2.5 py-1 bg-amber-100 text-amber-800 text-xs font-bold uppercase tracking-wider rounded-lg mb-2">Admin-Bereich</span>
+                            <h2 class="text-xl font-bold text-slate-900">Restaurants verwalten</h2>
+                            <p class="text-sm text-slate-500">Füge neue Mittags-Optionen hinzu, bearbeite bestehende oder entferne sie.</p>
+                        </div>
+                        <button id="back-to-voting-btn" class="self-start sm:self-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-medium transition-colors">
+                            &larr; Zurück zur Abstimmung
+                        </button>
+                    </div>
+
+                    <!-- Add / Edit Restaurant Form -->
+                    <form id="restaurant-form" class="mt-6 bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200/60">
+                        <h3 id="form-mode-title" class="text-sm font-bold text-slate-800 mb-4">Neues Restaurant hinzufügen</h3>
+                        <input type="hidden" id="edit-restaurant-id" value="">
+                        
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                            <div class="sm:col-span-2">
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">Icon / Emoji</label>
+                                <input type="text" id="rest-icon" value="🍽️" maxlength="4" required
+                                    class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-center text-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none">
+                            </div>
+                            <div class="sm:col-span-5">
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">Name des Restaurants</label>
+                                <input type="text" id="rest-name" placeholder="z.B. McDonald's, Kantine, Italiener..." required maxlength="40"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none">
+                            </div>
+                            <div class="sm:col-span-5">
+                                <label class="block text-xs font-semibold text-slate-500 mb-1">Kurze Info / Notiz (optional)</label>
+                                <input type="text" id="rest-desc" placeholder="z.B. 5 Min. zu Fuß, Günstig..." maxlength="50"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none">
+                            </div>
+                        </div>
+
+                        <div class="mt-4 flex items-center justify-end gap-2">
+                            <button type="button" id="cancel-edit-rest-btn" class="hidden px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
+                                Abbrechen
+                            </button>
+                            <button type="submit" id="save-rest-btn" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm transition-colors">
+                                Restaurant speichern
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- List of existing restaurants for editing/deleting -->
+                    <div class="mt-8">
+                        <h3 class="text-sm font-bold text-slate-800 mb-3">Verfügbare Auswahlmöglichkeiten (<span id="admin-rest-count">0</span>)</h3>
+                        <div id="admin-restaurants-list" class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+                            <!-- Admin restaurant rows injected via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Danger Zone: Reset Today's Votes -->
+                    <div class="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h4 class="text-sm font-bold text-rose-600">Heutige Abstimmungen zurücksetzen</h4>
+                            <p class="text-xs text-slate-500">Löscht alle heutigen Einträge der Kollegen (passiert automatisch jeden neuen Tag).</p>
+                        </div>
+                        <button id="reset-today-votes-btn" class="self-start sm:self-auto px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold transition-colors">
+                            Alle heutigen Stimmen löschen
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Edit Name Modal -->
+    <div id="name-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+            <h3 class="text-lg font-bold text-slate-900 mb-1">Namen ändern</h3>
+            <p class="text-slate-500 text-xs mb-4">Wie sollen dich deine Kollegen sehen?</p>
+            <form id="update-name-form" class="space-y-4">
+                <input type="text" id="update-name-input" required maxlength="25" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-500 outline-none text-sm font-medium">
+                <div class="flex justify-end gap-2">
+                    <button type="button" id="close-name-modal" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100">Abbrechen</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700">Speichern</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs & App Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, addDoc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 1. Firebase Configuration & Initialization
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-lunch-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+
+        if (!firebaseConfig) {
+            document.getElementById('loading-screen').innerHTML = `
+                <div class="bg-rose-50 text-rose-700 p-6 rounded-2xl max-w-md text-center border border-rose-200">
+                    <p class="font-bold mb-2">Konfigurationsfehler</p>
+                    <p class="text-sm">Die Datenbank-Konfiguration wurde nicht gefunden.</p>
+                </div>`;
+            throw new Error("Missing Firebase config");
+        }
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // 2. App State
+        let currentUser = null;
+        let userProfile = null; // { name: string }
+        let restaurants = [];   // Array of { id, name, icon, description }
+        let todayVotes = [];    // Array of { id (odId), odName, restaurantId, dateString, updatedAt }
+        let isAdminView = false;
+
+        // Helper: Get Today's Date String (YYYY-MM-DD) in local timezone
+        function getTodayString() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // Helper: Format readable German Date
+        function getFormattedGermanDate() {
+            const options = { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' };
+            return new Date().toLocaleDateString('de-DE', options);
+        }
+
+        // UI Notification Toast
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColor = type === 'error' ? 'bg-rose-600' : (type === 'info' ? 'bg-slate-800' : 'bg-emerald-600');
+            toast.className = `${bgColor} text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
+            toast.innerHTML = `<span>${type === 'error' ? '⚠️' : '✅'}</span><span>${message}</span>`;
+            container.appendChild(toast);
+            
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Custom Confirmation Modal
+        function showConfirmModal(title, message, onConfirm) {
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-message').textContent = message;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const cancelBtn = document.getElementById('modal-cancel');
+            const confirmBtn = document.getElementById('modal-confirm');
+
+            const cleanup = () => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                cancelBtn.onclick = null;
+                confirmBtn.onclick = null;
+            };
+
+            cancelBtn.onclick = cleanup;
+            confirmBtn.onclick = () => {
+                cleanup();
+                onConfirm();
+            };
+        }
+
+        // 3. Authentication & Initialization Flow
+        async function initAuth() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Auth error:", error);
+                showToast("Fehler bei der Anmeldung. Bitte Seite neu laden.", "error");
+            }
+        }
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) return;
+            currentUser = user;
+            document.getElementById('current-date-display').textContent = getFormattedGermanDate();
+
+            await loadUserProfile();
+            await ensureDefaultRestaurants();
+            startRealtimeListeners();
+        });
+
+        // 4. User Profile Management (Private User Data in Firestore)
+        async function loadUserProfile() {
+            if (!currentUser) return;
+            const profileRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'profile', 'info');
+            try {
+                const snap = await getDoc(profileRef);
+                document.getElementById('loading-screen').classList.add('hidden');
+
+                if (snap.exists() && snap.data().name) {
+                    userProfile = snap.data();
+                    showMainDashboard();
+                } else {
+                    showOnboarding();
+                }
+            } catch (err) {
+                console.error("Error loading profile:", err);
+                document.getElementById('loading-screen').classList.add('hidden');
+                showOnboarding();
+            }
+        }
+
+        async function saveUserProfile(name) {
+            if (!currentUser) return;
+            const trimmedName = name.trim();
+            if (!trimmedName) return;
+
+            const profileRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'profile', 'info');
+            await setDoc(profileRef, { name: trimmedName, updatedAt: Date.now() });
+            userProfile = { name: trimmedName };
+
+            // Also update today's vote if the user already voted today
+            const myVote = todayVotes.find(v => v.id === currentUser.uid);
+            if (myVote) {
+                const voteRef = doc(db, 'artifacts', appId, 'public', 'data', 'lunch_votes', currentUser.uid);
+                await updateDoc(voteRef, { userName: trimmedName });
+            }
+
+            showMainDashboard();
+            showToast(`Hallo ${trimmedName}! Dein Name wurde gespeichert.`);
+        }
+
+        // Seed initial restaurants if collection is completely empty
+        async function ensureDefaultRestaurants() {
+            if (!currentUser) return;
+            const restCol = collection(db, 'artifacts', appId, 'public', 'data', 'lunch_restaurants');
+            try {
+                const snapshot = await getDocs(restCol);
+                if (snapshot.empty) {
+                    const defaults = [
+                        { name: "Kantine", icon: "🍲", description: "Schnell & direkt im Haus" },
+                        { name: "McDonald's", icon: "🍔", description: "Burger & Pommes" },
+                        { name: "Italiener / Pizza", icon: "🍕", description: "Pizza & Pasta" },
+                        { name: "Döner / Imbiss", icon: "🥙", description: "Döner, Dürüm & Co." },
+                        { name: "Supermarkt / Bäcker", icon: "🥨", description: "Belegte Brötchen & Salat" }
+                    ];
+                    for (const item of defaults) {
+                        await addDoc(restCol, { ...item, createdAt: Date.now() });
+                    }
+                }
+            } catch (err) {
+                console.error("Error seeding restaurants:", err);
+            }
+        }
+
+        // 5. Realtime Listeners (Public Shared Data)
+        function startRealtimeListeners() {
+            if (!currentUser) return;
+
+            // Listen to Restaurants
+            const restCol = collection(db, 'artifacts', appId, 'public', 'data', 'lunch_restaurants');
+            onSnapshot(restCol, (snapshot) => {
+                restaurants = snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    ...doc.data()
+                })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+                renderAll();
+            }, (error) => {
+                console.error("Restaurants listener error:", error);
+                showToast("Fehler beim Laden der Restaurants", "error");
+            });
+
+            // Listen to Votes
+            const votesCol = collection(db, 'artifacts', appId, 'public', 'data', 'lunch_votes');
+            onSnapshot(votesCol, (snapshot) => {
+                const todayStr = getTodayString();
+                // Filter strictly for today's votes in JS memory
+                todayVotes = snapshot.docs
+                    .map(doc => ({ id: doc.id, ...doc.data() }))
+                    .filter(vote => vote.dateString === todayStr);
+
+                renderAll();
+            }, (error) => {
+                console.error("Votes listener error:", error);
+                showToast("Fehler beim Laden der Abstimmungen", "error");
+            });
+        }
+
+        // 6. Voting Actions
+        async function castVote(restaurantId) {
+            if (!currentUser || !userProfile) return;
+            const todayStr = getTodayString();
+            const voteRef = doc(db, 'artifacts', appId, 'public', 'data', 'lunch_votes', currentUser.uid);
+
+            try {
+                await setDoc(voteRef, {
+                    userName: userProfile.name,
+                    restaurantId: restaurantId,
+                    dateString: todayStr,
+                    updatedAt: Date.now()
+                });
+                const chosen = restaurants.find(r => r.id === restaurantId);
+                showToast(`Auswahl gespeichert: ${chosen ? chosen.name : 'Ausgewählt'}`);
+            } catch (err) {
+                console.error("Vote error:", err);
+                showToast("Konnte Auswahl nicht speichern.", "error");
+            }
+        }
+
+        async function clearMyVote() {
+            if (!currentUser) return;
+            const voteRef = doc(db, 'artifacts', appId, 'public', 'data', 'lunch_votes', currentUser.uid);
+            try {
+                await deleteDoc(voteRef);
+                showToast("Deine Auswahl für heute wurde entfernt.", "info");
+            } catch (err) {
+                console.error("Clear vote error:", err);
+            }
+        }
+
+        // 7. Admin Actions
+        async function saveRestaurant(id, icon, name, description) {
+            if (!currentUser) return;
+            const restCol = collection(db, 'artifacts', appId, 'public', 'data', 'lunch_restaurants');
+            try {
+                if (id) {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'lunch_restaurants', id);
+                    await updateDoc(docRef, {
+                        icon: icon.trim() || '🍽️',
+                        name: name.trim(),
+                        description: description.trim()
+                    });
+                    showToast("Restaurant aktualisiert!");
+                } else {
+                    await addDoc(restCol, {
+                        icon: icon.trim() || '🍽️',
+                        name: name.trim(),
+                        description: description.trim(),
+                        createdAt: Date.now()
+                    });
+                    showToast("Neues Restaurant hinzugefügt!");
+                }
+                resetAdminForm();
+            } catch (err) {
+                console.error("Save restaurant error:", err);
+                showToast("Fehler beim Speichern.", "error");
+            }
+        }
+
+        async function deleteRestaurant(id, name) {
+            showConfirmModal(
+                "Restaurant löschen",
+                `Möchtest du "${name}" wirklich aus der Auswahlliste entfernen?`,
+                async () => {
+                    try {
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'lunch_restaurants', id));
+                        showToast(`"${name}" wurde gelöscht.`, "info");
+                    } catch (err) {
+                        console.error("Delete error:", err);
+                        showToast("Fehler beim Löschen.", "error");
+                    }
+                }
+            );
+        }
+
+        async function resetAllTodayVotes() {
+            showConfirmModal(
+                "Heutige Stimmen zurücksetzen",
+                "Möchtest du wirklich alle heutigen Auswahlen der Kollegen löschen?",
+                async () => {
+                    try {
+                        for (const vote of todayVotes) {
+                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'lunch_votes', vote.id));
+                        }
+                        showToast("Alle heutigen Stimmen wurden zurückgesetzt.", "info");
+                    } catch (err) {
+                        console.error("Reset votes error:", err);
+                        showToast("Fehler beim Zurücksetzen.", "error");
+                    }
+                }
+            );
+        }
+
+        // 8. Rendering Functions
+        function showOnboarding() {
+            document.getElementById('onboarding-view').classList.remove('hidden');
+            document.getElementById('main-view').classList.add('hidden');
+        }
+
+        function showMainDashboard() {
+            document.getElementById('onboarding-view').classList.add('hidden');
+            document.getElementById('main-view').classList.remove('hidden');
+            document.getElementById('main-view').classList.add('flex');
+            if (userProfile) {
+                document.getElementById('display-user-name').textContent = userProfile.name;
+            }
+            renderAll();
+        }
+
+        function renderAll() {
+            if (!userProfile) return;
+            renderRestaurantCards();
+            renderSummaryTable();
+            renderAdminList();
+        }
+
+        function renderRestaurantCards() {
+            const grid = document.getElementById('restaurants-grid');
+            const myVote = currentUser ? todayVotes.find(v => v.id === currentUser.uid) : null;
+            
+            const clearBtn = document.getElementById('clear-vote-btn');
+            if (myVote) {
+                clearBtn.classList.remove('hidden');
+            } else {
+                clearBtn.classList.add('hidden');
+            }
+
+            if (restaurants.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-8 text-slate-400 text-sm">Noch keine Restaurants angelegt. Wechsle in den Admin-Bereich, um welche hinzuzufügen!</div>`;
+                return;
+            }
+
+            grid.innerHTML = restaurants.map(rest => {
+                const isSelected = myVote && myVote.restaurantId === rest.id;
+                const count = todayVotes.filter(v => v.restaurantId === rest.id).length;
+
+                return `
+                    <button onclick="window.handleVoteClick('${rest.id}')" 
+                        class="group relative text-left p-4 rounded-2xl border-2 transition-all duration-200 flex items-start justify-between gap-3 active:scale-[0.98]
+                        ${isSelected 
+                            ? 'border-indigo-600 bg-indigo-50/60 shadow-md shadow-indigo-600/10' 
+                            : 'border-slate-200/80 bg-white hover:border-indigo-300 hover:bg-slate-50/50'}">
+                        
+                        <div class="flex items-start gap-3.5 min-w-0">
+                            <span class="text-2xl sm:text-3xl shrink-0 bg-slate-100 group-hover:scale-110 transition-transform w-12 h-12 rounded-xl flex items-center justify-center">
+                                ${escapeHTML(rest.icon || '🍽️')}
+                            </span>
+                            <div class="min-w-0">
+                                <h3 class="font-bold text-slate-900 truncate ${isSelected ? 'text-indigo-950' : ''}">${escapeHTML(rest.name)}</h3>
+                                <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHTML(rest.description || 'Keine Beschreibung')}</p>
+                                <div class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold ${count > 0 ? 'text-indigo-600' : 'text-slate-400'}">
+                                    <span>${count} ${count === 1 ? 'Person' : 'Personen'}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="shrink-0 mt-1">
+                            ${isSelected 
+                                ? `<span class="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
+                                   </span>`
+                                : `<span class="w-6 h-6 rounded-full border-2 border-slate-200 group-hover:border-indigo-400 block transition-colors"></span>`
+                            }
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderSummaryTable() {
+            const tbody = document.getElementById('summary-table-body');
+            const emptyState = document.getElementById('empty-votes-state');
+            const totalBadge = document.getElementById('total-votes-badge');
+
+            totalBadge.textContent = todayVotes.length;
+
+            if (todayVotes.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            // Group votes by restaurant
+            const groups = [];
+            restaurants.forEach(rest => {
+                const voters = todayVotes.filter(v => v.restaurantId === rest.id);
+                if (voters.length > 0) {
+                    groups.push({
+                        restaurant: rest,
+                        voters: voters
+                    });
+                }
+            });
+
+            // Check for votes pointing to deleted restaurants
+            const knownRestIds = new Set(restaurants.map(r => r.id));
+            const orphanedVotes = todayVotes.filter(v => !knownRestIds.has(v.restaurantId));
+            if (orphanedVotes.length > 0) {
+                groups.push({
+                    restaurant: { name: 'Sonstiges / Entferntes Lokal', icon: '❓' },
+                    voters: orphanedVotes
+                });
+            }
+
+            // Sort groups by highest voter count first
+            groups.sort((a, b) => b.voters.length - a.voters.length);
+
+            tbody.innerHTML = groups.map(group => {
+                const voterBadges = group.voters.map(v => {
+                    const isMe = currentUser && v.id === currentUser.uid;
+                    return `
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold 
+                            ${isMe 
+                                ? 'bg-indigo-600 text-white shadow-sm' 
+                                : 'bg-slate-100 text-slate-700 border border-slate-200/80'}">
+                            ${escapeHTML(v.userName)} ${isMe ? '(Du)' : ''}
+                        </span>
+                    `;
+                }).join('');
+
+                return `
+                    <tr class="hover:bg-slate-50/70 transition-colors">
+                        <td class="py-4 px-5 sm:px-6 align-top">
+                            <div class="flex items-center gap-3">
+                                <span class="text-xl bg-slate-100 w-9 h-9 rounded-lg flex items-center justify-center shrink-0">${escapeHTML(group.restaurant.icon || '🍽️')}</span>
+                                <span class="font-bold text-slate-900">${escapeHTML(group.restaurant.name)}</span>
+                            </div>
+                        </td>
+                        <td class="py-4 px-4 text-center align-top">
+                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-sm">
+                                ${group.voters.length}
+                            </span>
+                        </td>
+                        <td class="py-4 px-5 sm:px-6 align-top">
+                            <div class="flex flex-wrap gap-2">
+                                ${voterBadges}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderAdminList() {
+            const list = document.getElementById('admin-restaurants-list');
+            const countSpan = document.getElementById('admin-rest-count');
+            countSpan.textContent = restaurants.length;
+
+            if (restaurants.length === 0) {
+                list.innerHTML = `<div class="p-6 text-center text-sm text-slate-400">Keine Restaurants vorhanden.</div>`;
+                return;
+            }
+
+            list.innerHTML = restaurants.map(rest => `
+                <div class="p-4 bg-white flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-2xl w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center shrink-0">${escapeHTML(rest.icon || '🍽️')}</span>
+                        <div class="min-w-0">
+                            <p class="font-bold text-slate-900 text-sm truncate">${escapeHTML(rest.name)}</p>
+                            <p class="text-xs text-slate-500 truncate">${escapeHTML(rest.description || '—')}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="window.handleEditRestClick('${rest.id}')" class="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Bearbeiten">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                        </button>
+                        <button onclick="window.handleDeleteRestClick('${rest.id}', '${escapeHTML(rest.name).replace(/'/g, "\\'")}')" class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" title="Löschen">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function resetAdminForm() {
+            document.getElementById('edit-restaurant-id').value = '';
+            document.getElementById('rest-icon').value = '🍽️';
+            document.getElementById('rest-name').value = '';
+            document.getElementById('rest-desc').value = '';
+            document.getElementById('form-mode-title').textContent = 'Neues Restaurant hinzufügen';
+            document.getElementById('save-rest-btn').textContent = 'Restaurant speichern';
+            document.getElementById('cancel-edit-rest-btn').classList.add('hidden');
+        }
+
+        // Security helper against XSS
+        function escapeHTML(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // 9. Global Window Handlers for Inline Clicks
+        window.handleVoteClick = (restId) => castVote(restId);
+        
+        window.handleEditRestClick = (restId) => {
+            const rest = restaurants.find(r => r.id === restId);
+            if (!rest) return;
+            document.getElementById('edit-restaurant-id').value = rest.id;
+            document.getElementById('rest-icon').value = rest.icon || '🍽️';
+            document.getElementById('rest-name').value = rest.name;
+            document.getElementById('rest-desc').value = rest.description || '';
+            document.getElementById('form-mode-title').textContent = 'Restaurant bearbeiten';
+            document.getElementById('save-rest-btn').textContent = 'Änderungen speichern';
+            document.getElementById('cancel-edit-rest-btn').classList.remove('hidden');
+            document.getElementById('rest-name').focus();
+        };
+
+        window.handleDeleteRestClick = (restId, name) => deleteRestaurant(restId, name);
+
+        // 10. Event Listeners
+        document.getElementById('onboarding-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const nameVal = document.getElementById('user-name-input').value;
+            saveUserProfile(nameVal);
+        });
+
+        document.getElementById('clear-vote-btn').addEventListener('click', clearMyVote);
+
+        // Admin View Toggles
+        const toggleAdminView = (showAdmin) => {
+            isAdminView = showAdmin;
+            const votingSec = document.getElementById('voting-section');
+            const adminSec = document.getElementById('admin-section');
+            const toggleText = document.getElementById('toggle-admin-text');
+
+            if (isAdminView) {
+                votingSec.classList.add('hidden');
+                adminSec.classList.remove('hidden');
+                adminSec.classList.add('flex');
+                toggleText.textContent = 'Übersicht';
+            } else {
+                adminSec.classList.add('hidden');
+                adminSec.classList.remove('flex');
+                votingSec.classList.remove('hidden');
+                toggleText.textContent = 'Admin';
+                resetAdminForm();
+            }
+        };
+
+        document.getElementById('toggle-admin-btn').addEventListener('click', () => toggleAdminView(!isAdminView));
+        document.getElementById('back-to-voting-btn').addEventListener('click', () => toggleAdminView(false));
+
+        // Admin Form Submit
+        document.getElementById('restaurant-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const id = document.getElementById('edit-restaurant-id').value;
+            const icon = document.getElementById('rest-icon').value;
+            const name = document.getElementById('rest-name').value;
+            const desc = document.getElementById('rest-desc').value;
+            saveRestaurant(id, icon, name, desc);
+        });
+
+        document.getElementById('cancel-edit-rest-btn').addEventListener('click', resetAdminForm);
+        document.getElementById('reset-today-votes-btn').addEventListener('click', resetAllTodayVotes);
+
+        // Edit Name Modal Events
+        document.getElementById('edit-name-btn').addEventListener('click', () => {
+            const modal = document.getElementById('name-modal');
+            const input = document.getElementById('update-name-input');
+            input.value = userProfile ? userProfile.name : '';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            input.focus();
+        });
+
+        document.getElementById('close-name-modal').addEventListener('click', () => {
+            const modal = document.getElementById('name-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        });
+
+        document.getElementById('update-name-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const newName = document.getElementById('update-name-input').value;
+            saveUserProfile(newName);
+            const modal = document.getElementById('name-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        });
+
+        // Share Link via Clipboard (using execCommand fallback for iframe compatibility)
+        document.getElementById('share-btn').addEventListener('click', () => {
+            const tempInput = document.createElement('input');
+            tempInput.value = window.location.href;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showToast("Link in die Zwischenablage kopiert!");
+            } catch (err) {
+                showToast("Bitte kopiere die URL oben aus der Browserzeile.", "info");
+            }
+            document.body.removeChild(tempInput);
+        });
+
+        // Start App
+        initAuth();
+    </script>
+</body>
+</html>
